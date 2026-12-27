@@ -1,9 +1,10 @@
+import {r2Mode} from '../r2.js'
 import {registerLead,mailReady,retryMail,recipient} from '../notifications.js'
 import { randomUUID, createHash, createHmac, timingSafeEqual, scryptSync } from 'node:crypto'
 import { codes, builtIn, offsite, customPath, available } from '../catalog.js'
 import { read, save, keys, remove, connected } from '../store.js'
 
-import { config, published, initial, startUpload, localUpload, serveFile, update } from '../content.js'
+import { config, published, initial, startUpload, finishUpload, localUpload, serveFile, update } from '../content.js'
 const secret = process.env.ADMIN_KEY || ''
 const hasKey = secret.length >= 24
 const fallbackHash = process.env.ADMIN_PASSWORD_HASH || ''
@@ -16,7 +17,7 @@ function verifyPassword(value,passwordHash) {
 const origin = process.env.PUBLIC_ORIGIN?.replace(/\/$/, '') || ''
 const limited = new Map()
 function limit(req, group, count) {
-  const ip = (process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] : req.socket?.remoteAddress) || 'unknown'
+  const ip = (r2Mode ? req.headers['cf-connecting-ip'] : process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] : req.socket?.remoteAddress) || 'unknown'
   const k = group + ':' + ip.split(',')[0]
   const now = Date.now()
   if(limited.size>5000) for (const [key,v] of limited) if (v.until<=now) limited.delete(key)
@@ -52,7 +53,7 @@ async function jsonBody(req) {
   return JSON.parse(s)
 }
 // Only identifiers and timestamps are stored for analytics. Leads are separate.
-const event = (type,id) => save('events/'+[Date.now(),type,id,randomUUID()].join('_'),{})
+const event = (type,id) => process.env.MIGRATION_READ_ONLY==='1'?Promise.resolve():save('events/'+[Date.now(),type,id,randomUUID()].join('_'),{})
 const allIds=db=>[...codes,'hub','profile',...db.items.map(i=>i.id),...db.projects.map(p=>p.id)]
 export default async function campaign(req,res) {
   res.setHeader('Cache-Control','private, no-store, max-age=0')
@@ -64,6 +65,7 @@ export default async function campaign(req,res) {
     res.end(JSON.stringify(payload))
   }
   const error=(status,code)=>send(status,{error:code})
+  if(process.env.MIGRATION_READ_ONLY==='1'&&req.method==='POST')return error(503,'offline')
   try {
     const url = new URL(req.url,'https://local.invalid')
     const q = url.searchParams
@@ -75,8 +77,8 @@ export default async function campaign(req,res) {
     if(op==='file'&&['GET','HEAD'].includes(req.method))return await serveFile(req,res,q,published(await getDb()))
     if(op==='upload'&&req.method==='POST'){
       if(!admin||req.headers['x-helmet-zone']!=='1'||req.headers['sec-fetch-site']==='cross-site')return error(403,'login')
-      await localUpload(req,q.get('key'))
-      return send(201,{ok:true})
+      const result=await localUpload(req,q.get('key'))
+      return send(201,result||{ok:true})
     }
     if (scan) {
       if(!['HEAD','GET'].includes(req.method)) return error(404,'code')
@@ -164,6 +166,7 @@ export default async function campaign(req,res) {
       res.setHeader('Set-Cookie','hz_admin=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
       return send(200,{ok:true})
     }
+    if(op==='finish')return send(200,await finishUpload(body))
     if(op==='start')return send(200,await startUpload(body))
     if(['project','item','profile','edit'].includes(op))return send(200,await update(op,body))
     if(op==='retry-mail' && /^\d{13}_[\da-f-]{36}$/.test(body.key)){

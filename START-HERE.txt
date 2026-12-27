@@ -1,0 +1,32 @@
+MALATH CONNECT — CLOUDFLARE BACKEND UPDATE
+
+This ZIP contains changed/new code files only. It is NOT a full website backup.
+No live data, credentials, downloaded documents or media are included.
+
+1. In GitHub Desktop select Connect-malath-Zone (NOT Malath-Investment).
+2. Choose Branch > New Branch. Name it cloudflare-backend.
+3. Choose Repository > Show in Explorer.
+4. Extract this ZIP somewhere else. Copy its contents into the repository folder,
+   merging folders and replacing the matching code files. Keep the existing public
+   and android folders and all other files. Do not delete or replace .git.
+5. Return to GitHub Desktop, review Changes, commit "Add Cloudflare backend", and
+   Publish branch. Do not merge or change the live domain yet.
+
+Full setup/data migration instructions: CLOUDFLARE-MIGRATION.md.
+
+Validated here:
+- 7 original API/mail tests passed.
+- 7 Cloudflare runtime/migration tests passed.
+- Vite production build passed.
+- Preview and production Wrangler dry-run bundles passed.
+
+NOT performed: Cloudflare account provisioning, production data export/import,
+real email delivery testing, live deployment, DNS changes, or credential rotation.
+Cloudflare account limits/billing and password CPU usage must be checked on the
+actual account before moving production. R2 activation may require billing details.
+
+The GitHub connector cannot write to this Malath repository (403), so these changes
+have not been pushed. Apply them through GitHub Desktop using the steps above.
+
+Based on repository commit 2baa9be037eafa78b9a545f5c71941b19f305ce5.
+If your files changed since that commit, review differences before replacing them.

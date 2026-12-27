@@ -14,7 +14,18 @@ async function sendFile(file,progress){
   const type=({'audio/x-wav':'audio/wav','audio/x-m4a':'audio/mp4','audio/mp3':'audio/mpeg'})[file.type]||file.type||types[file.name.split('.').pop().toLowerCase()]
   if(file.size>maxFile||!Object.values(types).includes(type))throw Error('type')
   const slot=await api('start',{size:file.size,type})
-  if(slot.token){
+  if(slot.multipart){
+    const parts=[]
+    for(let offset=0;offset<file.size;offset+=slot.chunkSize){
+      const part=parts.length+1
+      const url='/api/campaign?op=upload&key='+encodeURIComponent(slot.file)+'&upload='+encodeURIComponent(slot.uploadId)+'&part='+part
+      const res=await fetch(url,{method:'POST',body:file.slice(offset,offset+slot.chunkSize),headers:{'X-Helmet-Zone':'1'}})
+      if(!res.ok)throw Error('upload')
+      parts.push(await res.json())
+      progress(Math.round(Math.min(offset+slot.chunkSize,file.size)/file.size*100))
+    }
+    await api('finish',{file:slot.file,uploadId:slot.uploadId,parts})
+  }else if(slot.token){
     const {put}=await import('@vercel/blob/client')
     await put(slot.pathname,file,{access:'private',token:slot.token,contentType:type,multipart:file.size>5*1024*1024,onUploadProgress:e=>progress(Math.round(e.percentage))})
   }else{

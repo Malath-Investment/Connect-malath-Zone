@@ -6,3 +6,8 @@ dist/
 .vercel/
 *.log
 .DS_Store
+
+.wrangler/
+.cloudflare/
+dist-cloudflare/
+.dev.vars*

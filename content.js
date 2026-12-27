@@ -1,3 +1,5 @@
+import {r2Mode} from './r2.js'
+import {startMultipart,uploadPart,finishMultipart,readMedia} from './r2-media.js'
 import {randomUUID} from 'node:crypto'
 import {createReadStream} from 'node:fs'
 import {mkdir,stat} from 'node:fs/promises'
@@ -22,6 +24,7 @@ const mime=file=>types[file.split('.').pop()]
 const path=file=>prefix+'media/'+file
 function check(valid){if(!valid)throw Error('fields')}
 export async function startUpload({type,size}){
+  if(r2Mode)return startMultipart(type,size)
   const ext=Object.keys(types).find(k=>types[k]===type)
   check(ext&&Number.isInteger(size)&&size>0&&size<=maxFile)
   const file=randomUUID()+'.'+ext
@@ -30,12 +33,15 @@ export async function startUpload({type,size}){
   return {file,token,pathname:path(file)}
 }
 export async function localUpload(req,file){
+  if(r2Mode)return uploadPart(req,file)
   check(!cloud&&validFile.test(file)&&mime(file)&&Number(req.headers['content-length'])<=maxFile)
   const dir=join(root,prefix,'media')
   await mkdir(dir,{recursive:true,mode:0o700})
   await pipeline(req,createWriteStream(join(dir,file),{flags:'wx',mode:0o600}))
 }
+export const finishUpload=body=>{if(!r2Mode)throw Error('fields');return finishMultipart(body)}
 async function binary(file,range){
+  if(r2Mode)return readMedia(file,range)
   check(validFile.test(file)&&mime(file))
   if(cloud){
     const item=await get(path(file),{access:'private',useCache:false,headers:range?{Range:range}:{}})
@@ -68,7 +74,9 @@ export async function serveFile(req,res,q,db){
   }
   const range=req.headers.range
   if(range&&!/^bytes=(?:\d+-\d*|-\d+)$/.test(range)){res.statusCode=416;return res.end()}
-  const {stream,length,partial}=await binary(file,range)
+  let data
+  try{data=await binary(file,range)}catch(e){if(e.message!=='range')throw e;res.statusCode=416;return res.end()}
+  const {stream,length,partial}=data
   res.setHeader('Content-Type',mime(file))
   res.setHeader('Content-Length',length)
   res.setHeader('Accept-Ranges','bytes')
