@@ -45,14 +45,14 @@
     {
       "binding": "DB",
       "database_name": "malath-connect-preview",
-      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_id": "11138bde-b853-4709-b9e2-53b3563985db",
       "migrations_dir": "migrations"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "MEDIA",
-      "id": "00000000000000000000000000000001"
+      "id": "104eb762c3bf4269bdf750f61eacbcec"
     }
   ]
 }
