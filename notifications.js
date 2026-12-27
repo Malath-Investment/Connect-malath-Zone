@@ -6,6 +6,7 @@ export const recipient='contact@malathinvestment.com'
 function sender(){
   const env=process.env
   if(env.VERCEL_ENV && env.VERCEL_ENV!=='production')return null
+  if(env.SMTP2GO_API_KEY)return {from:recipient,smtp2go:env.SMTP2GO_API_KEY};
   const from=env.MAIL_FROM?.trim()
   if(!from||!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(from))return null
   if(env.RESEND_API_KEY)return {from,token:env.RESEND_API_KEY}
@@ -40,6 +41,18 @@ function compose(row){
 async function send(row,config){
   const from='Malath Connect <'+config.from+'>'
   const message=compose(row)
+    if(config.smtp2go){
+    const response=await fetch('https://api.smtp2go.com/v3/email/send',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(9000),
+      headers:{'Content-Type':'application/json','X-Smtp2go-Api-Key':config.smtp2go},
+      body:JSON.stringify({sender:from,to:[recipient],subject:message.subject,text_body:message.text})
+    });
+    const result=await response.json();
+    if(!response.ok||result.data?.succeeded!==1||result.data?.failed!==0||!result.data?.email_id){
+      throw Error('SMTP2GO submission failed (HTTP '+response.status+')');
+    }
+    return;
+  }
   if(config.token){
     const response=await fetch('https://api.resend.com/emails',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(9000),
