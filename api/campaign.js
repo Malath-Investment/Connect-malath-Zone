@@ -1,4 +1,4 @@
-import {r2Mode} from '../r2.js'
+import {freeMode} from '../free-storage.js'
 import {registerLead,mailReady,retryMail,recipient} from '../notifications.js'
 import { randomUUID, createHash, createHmac, timingSafeEqual, scryptSync } from 'node:crypto'
 import { codes, builtIn, offsite, customPath, available } from '../catalog.js'
@@ -17,7 +17,7 @@ function verifyPassword(value,passwordHash) {
 const origin = process.env.PUBLIC_ORIGIN?.replace(/\/$/, '') || ''
 const limited = new Map()
 function limit(req, group, count) {
-  const ip = (r2Mode ? req.headers['cf-connecting-ip'] : process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] : req.socket?.remoteAddress) || 'unknown'
+  const ip = (freeMode ? req.headers['cf-connecting-ip'] : process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] : req.socket?.remoteAddress) || 'unknown'
   const k = group + ':' + ip.split(',')[0]
   const now = Date.now()
   if(limited.size>5000) for (const [key,v] of limited) if (v.until<=now) limited.delete(key)

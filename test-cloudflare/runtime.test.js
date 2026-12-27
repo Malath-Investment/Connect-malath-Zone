@@ -5,9 +5,9 @@ import {mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createServer} from 'node:net'
-import {byteRange} from '../r2.js'
+import {byteRange} from '../free-storage.js'
 import {createHash} from 'node:crypto'
-import {verifiedBackup} from '../scripts/migrate-r2.js'
+import {verifiedBackup} from '../scripts/migrate-free.js'
 let worker,base,directory,log=''
 const key='cloudflare-runtime-test-key-at-least-32-characters'
 const request=(op,body,cookie='')=>fetch(base+'/api/campaign?op='+op,{
@@ -25,6 +25,10 @@ before(async()=>{
   const port=socket.address().port
   await new Promise(resolve=>socket.close(resolve))
   base='http://127.0.0.1:'+port
+  const migration=spawn(process.execPath,['node_modules/wrangler/bin/wrangler.js','d1','migrations','apply','malath-connect-preview','--local','--persist-to',directory],{env:{...process.env,WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']})
+  let migrationLog=''
+  migration.stdout.on('data',s=>migrationLog+=s);migration.stderr.on('data',s=>migrationLog+=s)
+  assert.equal(await new Promise(r=>migration.once('exit',r)),0,migrationLog)
   worker=spawn(process.execPath,['node_modules/wrangler/bin/wrangler.js','dev','--local','--ip','127.0.0.1','--inspector-port','0','--port',String(port),'--persist-to',directory,'--var','ADMIN_KEY:'+key],{env:{...process.env,WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']})
   worker.stdout.on('data',s=>log+=s)
   worker.stderr.on('data',s=>log+=s)
@@ -50,7 +54,7 @@ test('Worker serves the app, security headers, API and printed QR paths',async()
   assert.equal((await fetch(base+'/store.js')).status,404)
   assert.equal((await fetch(base+'/Malath-Film.mp4')).status,503)
 })
-test('Registrations persist in R2 and remain staff-only',async()=>{
+test('Registrations persist in D1 and remain staff-only',async()=>{
   const data={type:'investors',role:'investor',name:'Test Visitor',email:'test@example.org',phone:'+971500000000',source:'qr',locale:'en',consent:true}
   assert.equal((await request('register',{...data,consent:false})).status,422)
   assert.equal((await request('register',data)).status,201)
@@ -59,14 +63,14 @@ test('Registrations persist in R2 and remain staff-only',async()=>{
   assert.equal(leads.total,1);assert.equal(leads.rows[0].email,data.email)
   assert.equal(leads.rows[0].mail.status,'pending')
 })
-test('R2 settings reject stale edits rather than overwriting changes',async()=>{
+test('D1 settings reject stale edits rather than overwriting changes',async()=>{
   const cookie=await login(key)
   const {revision}=await (await request('info',null,cookie)).json()
   const body={revision,en:'Test project',ar:'مشروع تجريبي'}
   const results=await Promise.all([request('project',body,cookie),request('project',body,cookie)])
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
 })
-test('Staff upload uses R2 multipart, validates publication and supports ranges',async()=>{
+test('Staff upload uses KV chunks, validates publication and supports ranges',async()=>{
   const cookie=await login(key)
   const bytes=Buffer.alloc(8*1024*1024+32,32)
   bytes.write('%PDF-1.7\nMalath test document\n%%EOF')
@@ -88,6 +92,10 @@ test('Staff upload uses R2 multipart, validates publication and supports ranges'
   assert.equal((await request('profile',{file:slot.file,revision},cookie)).status,200)
   const read=await fetch(url,{headers:{range:'bytes=0-3'}})
   assert.equal(read.status,206);assert.equal(await read.text(),'%PDF')
+  const boundary=slot.chunkSize-3
+  const across=await fetch(url,{headers:{range:'bytes='+boundary+'-'+(boundary+7)}})
+  assert.equal(across.status,206)
+  assert.deepEqual(Buffer.from(await across.arrayBuffer()),bytes.subarray(boundary,boundary+8))
   assert.equal((await fetch(url,{headers:{range:'bytes=999999999-'}})).status,416)
 })
 test('Existing scrypt password format works and rotation invalidates old sessions',async()=>{

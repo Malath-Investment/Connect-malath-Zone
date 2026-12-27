@@ -1,31 +1,23 @@
-# Malath Connect: Cloudflare migration
+# Malath Connect: strictly free Cloudflare migration
 
-These changes add a Cloudflare Workers backend and private R2 storage. They do not
-change the live domain or copy production data automatically. Vercel and the local
-Node server remain supported. Never deploy only the static frontend: registrations,
-staff login, uploaded documents and printed QR redirects need the backend.
+This revision SUPERSEDES the earlier R2-based update. It uses Workers Free,
+D1 Free for JSON records, and Workers KV Free for chunked media. No R2 bucket,
+Vercel Pro subscription, Workers Paid upgrade, or new paid mail service is required
+by this code. Do not enable a paid plan or paid overages. Free limits can stop the
+service; a $0 plan cannot guarantee unlimited availability or capacity.
 
-## What is included
+The original Vercel deployment and Blob store are not changed by these files.
+Vercel and the standalone Node server still work when STORAGE_BACKEND is unset.
 
-- The existing API runs behind Cloudflare's Node HTTP adapter.
-- R2 stores the same campaign JSON paths and private media. Conditional writes
-  protect edits and notification retries from overwriting newer versions.
-- Authenticated multipart uploads retain the 250 MiB file limit without sending
-  one oversized request or buffering the complete upload in a Worker.
-- The bundled film exceeds Workers' 25 MiB asset limit. The build excludes it
-  from static assets and records it in `.cloudflare/large-assets.json`; the R2
-  seed command preserves its original `/Malath-Film.mp4` address.
-- Existing staff password hashes and printed `/q/...` paths are retained.
-- The existing SMTP/Resend notification implementation remains. Preview workers
-  disable outbound mail. Verify production delivery before the DNS switch.
+## Apply this revision
 
-## 1. Apply and test
+In GitHub Desktop select Connect-malath-Zone and the cloudflare-backend branch.
+Copy this ZIP's contents into the repository folder, merging folders/replacing
+matching files. Commit "Use strictly free Cloudflare storage" and push the branch.
+Do not merge into main or change live DNS yet. The r2.js/r2-media.js compatibility
+shims no longer use R2. scripts/migrate-r2.js refuses to run and directs you here.
 
-Create a `cloudflare-backend` branch in GitHub Desktop, copy the supplied changed
-files into the existing Connect repository, commit, and publish that branch.
-Do not put these files in the main marketing website repository.
-
-Use Node 24 and run:
+Node 24 checks:
 
 ```
 npm ci
@@ -35,94 +27,132 @@ npm run test:cloudflare
 npx wrangler deploy --dry-run
 ```
 
-In Cloudflare use a **separate** Workers project named `malath-connect`, importing
-this Connect repository and branch. Build command: `npm run build:cloudflare`.
-Deploy command: `npx wrangler deploy`. Root: `/`.
+## Free account setup
 
-## 2. Create private storage and a preview
+First check Cloudflare's Workers plan is **Free**. Do not upgrade. Domain Free and
+Workers Free are separate settings. R2 was activated in the dashboard, but no
+buckets were created; leave it unused and inspect Billing > Subscriptions if you
+want to cancel the unused R2 subscription. Do not cancel domain registration or
+Microsoft 365 services. Nothing in this code accesses R2.
 
-In Malath's Cloudflare account, enable R2 after reviewing its billing prompt and
-usage allowances. R2/Workers are metered products; this migration avoids Vercel
-Pro, but does not promise a zero-cost hosting service.
+Create D1 databases in the Malath account:
 
-Create two private buckets with public access disabled:
+- malath-connect-preview
+- malath-connect-data
 
-- `malath-connect-preview`
-- `malath-connect-data`
+Create Workers KV namespaces:
 
-The default Worker uses only the preview bucket and `preview/` paths. The
-`production` environment uses the production bucket and `campaign/` paths.
-Never bind preview deployments to production storage.
+- malath-connect-preview-media
+- malath-connect-media
 
-Configure a lifecycle rule to abort incomplete multipart uploads after one day.
-The small `preview/uploads/` and `campaign/uploads/` JSON slot records may be
-expired after one day as well. Never expire leads, settings, history or published
-media as part of that rule.
+Copy the D1 database IDs and KV namespace IDs into wrangler.jsonc, replacing the
+four zero-filled placeholders. Keep preview and production resources separate.
+These IDs identify resources; API tokens and passwords must not be committed.
 
-Add a random `ADMIN_KEY` of at least 24 characters as a Worker secret for each
-environment. Use a different secret in preview. Secrets never use VITE_ variables.
-For an existing staff password, production can preserve `ADMIN_PASSWORD_HASH`;
-restored `campaign/settings/security.json` takes precedence over that variable.
+Apply migrations to each DB after logging into Malath's Cloudflare account:
 
-For CLI deployment after account login:
+```
+npx wrangler d1 migrations apply malath-connect-preview --remote
+npx wrangler d1 migrations apply malath-connect-data --remote --env production
+```
+
+Cloudflare dashboard > Workers & Pages > Create application > import the Connect
+repository, branch cloudflare-backend. Worker name: malath-connect-free.
+Build command: npm run build:cloudflare. Deploy command: npx wrangler deploy.
+Root: /. Add ADMIN_KEY as a secret: use at least 32 random characters and a separate
+value for preview. Do not use a VITE_ prefix. Do not set VERCEL=1, an R2 binding,
+BLOB_READ_WRITE_TOKEN, or BLOB_STORE_ID on this Cloudflare Worker.
+
+CLI alternative:
 
 ```
 npx wrangler secret put ADMIN_KEY
 npm run deploy:cloudflare
 ```
 
-Open the workers.dev URL. Test staff login, both consent-based registration forms,
-QR redirects, project edits, PDF upload, an upload bigger than 8 MiB, file seeking,
-Arabic, mobile views and the stats/CSV screens using synthetic data only. Preview
-QR exports are intentionally marked TEST. Production uses the fixed origin
-`https://connect.malathinvestment.com`.
+## Features and limits
 
-The default CPU budget on Workers Free may be too low for the existing scrypt
-password verification. Keep that verification intact; test on the actual account.
-If Cloudflare reports CPU-limit errors, use an appropriate Workers plan or plan
-an explicitly reviewed authentication migration rather than lowering password
-security. Per-instance application rate limits remain as in the original app;
-configure edge rate limiting for production login/registration traffic as needed.
+- Staff login, password changes, consent-based registrations, project/QR edits,
+  scan counts, CSV export and published media remain implemented.
+- D1 stores the original record paths in an indexed table. Conditional writes
+  reject stale configuration updates and duplicate notification retry claims.
+- Each upload uses 8 MiB KV parts and D1 metadata. The original 250 MiB per-file
+  limit remains, subject to the combined account's free capacity. Media is private
+  in KV; the existing API publishes only referenced files.
+- KV Free has 1 GiB total storage and daily operation limits. Uploading a 250 MiB
+  file uses about one quarter of that storage. Superseded files and failed-upload
+  chunks occupy space until cleaned up by an operator; keep an inventory/backup
+  and remove only files proven unused. Do not delete active referenced parts.
+- KV changes can take up to 60 seconds to become visible at other locations.
+  Newly uploaded media may temporarily need a retry. Never delete a source copy
+  because a new upload has not propagated yet.
+- The bundled film is larger than Workers' 25 MiB static asset limit. The build
+  excludes it and generates a media manifest. Seed it into KV before cutover;
+  its original /Malath-Film.mp4 path remains unchanged.
+- Workers Free has request/CPU limits; D1 and KV Free enforce operation/storage
+  limits. Exhaustion produces errors, not paid overages while those services stay
+  on Free. Protect registration/login routes against abuse using available free
+  controls, and review usage. Low usage is not a guarantee against traffic spikes.
+- The existing scrypt staff-password verification is preserved, not weakened.
+  LOCAL runtime tests pass, but the actual Workers Free CPU limit must be tested
+  on Malath's account. If login gets CPU-limit errors, STOP before cutover. Do not
+  upgrade or lower password security without the owner's decision. The live
+  Vercel service remains the fallback while a free authentication alternative is
+  evaluated. No production availability claim is made by a successful local test.
 
-## 3. Export and migrate the original data
+## Preview acceptance
 
-Do not recreate the existing Blob store and do not delete the original project.
-First make a backup using `backup.js` and the original private Blob token from the
-old project's environment, on a trusted computer. Set the token privately in that
-computer's environment. Do not paste it into chat, source files, or command history.
-Choose a new backup directory **outside this repository**:
+Test using synthetic data in the isolated preview resources: login, password
+change, both registration types, consent errors, edit conflicts, QR redirects,
+analytics, CSV, Arabic/mobile views, published PDFs, seeking and multipart uploads
+larger than 8 MiB. Preview mail stays disabled. Use no real customer data here.
+The original test suite also checks the existing mail retry behavior with mocks;
+no real emails are sent by the automated tests.
+
+## Preserve and migrate data
+
+Do not delete the original Vercel project or Blob store. Export on a trusted
+computer using the original Blob token privately in the environment:
 
 ```
-node backup.js export /absolute/private/backup-directory
-node scripts/migrate-r2.js check /absolute/private/backup-directory
+node backup.js export /absolute/private/new-backup-directory
+node scripts/migrate-free.js check /absolute/private/new-backup-directory
 ```
 
-Before the FINAL export, pause writes on the original deployment. The source
-must be running the updated API with the `MIGRATION_READ_ONLY` guard in this
-branch; setting a variable on an unpatched deployment does not pause it. On that
-updated original deployment, set `MIGRATION_READ_ONLY=1` and redeploy. Verify that
-registration and editing POSTs return 503 and QR GETs no longer add analytics.
-Then export to a fresh directory. Keep that source read-only through cutover.
+Choose a new backup directory outside the repository. It includes sensitive leads,
+settings and password hashes. Encrypt it and keep it in Malath's private storage.
+Never put backups, secrets, .env or .dev.vars files into Git or chat.
 
-Create an R2 S3 API token scoped only to the intended destination bucket. Set
-`CF_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` privately
-on the trusted computer. For production, `R2_BUCKET=malath-connect-data`.
+Before the FINAL export, the original deployment must be running the updated API
+with MIGRATION_READ_ONLY support. Setting that variable on an unpatched original
+build does nothing. Deploy the updated backward-compatible API to the original
+service, set MIGRATION_READ_ONLY=1 and redeploy. Verify POSTs are blocked and QR
+GETs no longer add events. Keep that source read-only during the final copy and
+cutover. Export to a fresh directory after writes stop.
+
+Create an API token restricted to the needed D1/KV resources where supported.
+Set CF_ACCOUNT_ID, CF_API_TOKEN, CF_D1_ID and CF_KV_ID privately on that trusted
+computer. Production IDs must refer to malath-connect-data and malath-connect-media.
+Check enough account-wide KV headroom remains; the default film adds about 56 MiB.
+Then run:
 
 ```
-node scripts/migrate-r2.js restore-empty /absolute/private/final-backup-directory
-node scripts/migrate-r2.js seed-media
+node scripts/migrate-free.js restore-empty /absolute/private/final-backup-directory
+node scripts/migrate-free.js seed-media
 ```
 
-The restore validates every source checksum before writing, refuses a nonempty
-`campaign/` prefix, creates objects without overwriting, and verifies each remote
-object by downloading and hashing it. The seed command uploads built oversized
-media to `static/`. It refuses to overwrite existing objects. If an operation
-fails partway, stop and inspect the partial target; do not empty the source or
-blindly rerun the import. Encrypt and retain the backup under Malath's control.
+The importer verifies all backup hashes first, refuses nonempty campaign data,
+uses create-only inserts, verifies JSON round-trips, and verifies uploaded KV chunks
+before publishing their metadata. It never modifies the source. If it fails,
+stop and inspect the partial target; do not delete the source or blindly rerun.
+A full new data restore requires an empty target campaign prefix. Keep a complete
+backup including media; the records table alone is not a full backup.
 
-## 4. Configure production secrets and validate
+## Production and email
 
-Use a separate Cloudflare Worker deployment for production. With the CLI:
+Use the production Worker malath-connect-free-production with the production D1
+and KV IDs. The default deployment uses preview resources, so it does not display
+restored production data. CLI production setup:
 
 ```
 npx wrangler secret put ADMIN_KEY --env production
@@ -130,31 +160,34 @@ npx wrangler secret put ADMIN_PASSWORD_HASH --env production
 npm run deploy:cloudflare:production
 ```
 
-Set the SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and MAIL_FROM values through
-Cloudflare's secret/variable UI using the existing configuration, OR configure the
-existing Resend path with a verified sender, MAIL_FROM and RESEND_API_KEY. Never
-use both accidentally. No notification provider is provisioned by this patch.
-Do not set BLOB_READ_WRITE_TOKEN or VERCEL=1 on the Cloudflare Worker.
+ADMIN_PASSWORD_HASH may preserve the old configured password. A restored
+campaign/settings/security.json hash overrides that fallback. Use a different
+ADMIN_KEY for production from preview and rotate legacy secrets after handover.
+PUBLIC_ORIGIN is set to https://connect.malathinvestment.com for production.
 
-Verify restored records/counts, uploaded documents, profile/film/anthem playback,
-staff login, notification receipt and printed QR paths on the new service. Use
-synthetic test registrations clearly labelled for later deletion; these can send
-real production emails once mail is enabled. Do not send tests without the inbox
-owner's authorization. A homepage or successful build alone is not acceptance.
+The existing SMTP/Resend implementation remains. Reuse the existing authorized
+SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and MAIL_FROM configuration privately,
+or an already-approved existing Resend configuration. Do not subscribe to a new
+paid service. Test SMTP compatibility and actual receipt separately after inbox
+owner authorization; a saved registration is not proof of mail delivery. If mail
+is unavailable, leads remain saved with status for staff review/retry. Corporate
+mailbox subscription ownership is a separate handover task.
 
-## 5. Move the subdomain only after acceptance
+## Move Connect only after acceptance
 
-Keep the root website and Microsoft 365 MX/TXT/SRV records unchanged. The only
-Connect DNS names currently involved are `connect` and `www.connect`.
+Test the production Worker URL: restored counts and QR destinations, profile,
+film/anthem, login, forms, uploads and email. Test on the REAL Workers Free plan,
+not only the local emulator. Do not proceed if required features fail or limits
+are inadequate. Keep the old deployment available during evaluation.
 
-Record both existing Vercel CNAME targets for rollback. After production tests,
-remove the old `connect` CNAME and attach `connect.malathinvestment.com` as a
-custom domain to **malath-connect-production**, not to the marketing website.
-Handle `www.connect` separately if it is required; custom-domain TLS must cover it.
-Test HTTPS, an actual printed QR, login, registration, email and media again.
+Record the current CNAME targets for connect and www.connect. Once tests pass,
+remove only the old connect CNAME and attach connect.malathinvestment.com as a
+custom domain to malath-connect-free-production. Handle www.connect separately if
+needed. Keep the marketing website's Worker and Microsoft 365 records unchanged.
 
-If rollback is needed after the new service has accepted writes, freeze both
-sides and reconcile new registrations/settings before resuming the old service.
-Do not simply switch back and lose records written to R2. Keep the old Vercel
-project and Blob store until the migration and backup restore are accepted.
-Only then rotate legacy storage/SMTP/staff credentials and remove old access.
+If rollback is needed after production R2-free service has accepted writes, freeze
+both sides and reconcile new leads/settings before switching back. Do not lose
+records written to D1/KV. Keep the Vercel project and Blob store until production
+acceptance and backup restore tests are complete. Then rotate credentials and
+remove old access. No live account, data, DNS or billing changes are performed by
+this code package.

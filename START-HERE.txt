@@ -1,32 +1,39 @@
-MALATH CONNECT — CLOUDFLARE BACKEND UPDATE
+MALATH CONNECT — STRICTLY FREE STORAGE UPDATE
 
-This ZIP contains changed/new code files only. It is NOT a full website backup.
-No live data, credentials, downloaded documents or media are included.
+USE THIS INSTEAD OF THE EARLIER R2 ZIP.
+This ZIP contains changed/new code files, not a full website or data backup.
 
-1. In GitHub Desktop select Connect-malath-Zone (NOT Malath-Investment).
-2. Choose Branch > New Branch. Name it cloudflare-backend.
+In GitHub Desktop:
+1. Select Connect-malath-Zone.
+2. Select the existing cloudflare-backend branch. Do not use main.
 3. Choose Repository > Show in Explorer.
-4. Extract this ZIP somewhere else. Copy its contents into the repository folder,
-   merging folders and replacing the matching code files. Keep the existing public
-   and android folders and all other files. Do not delete or replace .git.
-5. Return to GitHub Desktop, review Changes, commit "Add Cloudflare backend", and
-   Publish branch. Do not merge or change the live domain yet.
+4. Extract this ZIP elsewhere, then copy its CONTENTS into the repository folder.
+   Merge folders and replace matching files. Keep public, android and .git intact.
+5. Commit with Summary: Use strictly free Cloudflare storage
+6. Push origin. Do not merge or change DNS yet.
 
-Full setup/data migration instructions: CLOUDFLARE-MIGRATION.md.
+This version uses D1 Free + Workers KV Free. It does not access R2 and requires no
+Vercel Pro or Workers Paid subscription. Leave R2 unused. Never approve a paid
+upgrade. Free quotas stop operations rather than charging overages while the
+services remain on Free. This cannot guarantee uninterrupted service at all loads.
 
-Validated here:
-- 7 original API/mail tests passed.
-- 7 Cloudflare runtime/migration tests passed.
-- Vite production build passed.
-- Preview and production Wrangler dry-run bundles passed.
+Next create the free preview/production D1 databases and KV namespaces in Malath's
+Cloudflare account. Their IDs must replace placeholders in wrangler.jsonc.
+Follow CLOUDFLARE-MIGRATION.md with assistance before production deployment.
 
-NOT performed: Cloudflare account provisioning, production data export/import,
-real email delivery testing, live deployment, DNS changes, or credential rotation.
-Cloudflare account limits/billing and password CPU usage must be checked on the
-actual account before moving production. R2 activation may require billing details.
+Verified locally: 7 original tests + 7 Cloudflare tests pass; Vite build passes;
+preview/production dry-run bundles pass. Includes login/password change, forms,
+edit conflicts, chunked file uploads, cross-chunk media ranges and backup checks.
 
-The GitHub connector cannot write to this Malath repository (403), so these changes
-have not been pushed. Apply them through GitHub Desktop using the steps above.
+Not done: account resources, real Free-plan CPU/traffic testing, SMTP delivery,
+production data migration, live deployment, DNS changes or billing changes.
+The preserved scrypt password login MUST pass on the actual Workers Free account
+before cutover. The local emulator does not prove the production CPU budget.
+Keep the old Vercel project/Blob data and live Connect DNS unchanged meanwhile.
+
+No secrets, customer data or media are included. Migration preserves existing data
+only after a verified export and controlled cutover; do not start a fresh empty
+production and assume the records moved.
 
 Based on repository commit 2baa9be037eafa78b9a545f5c71941b19f305ce5.
-If your files changed since that commit, review differences before replacing them.
+Review differences if your source changed since that version.

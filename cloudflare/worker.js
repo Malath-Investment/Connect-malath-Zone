@@ -2,14 +2,15 @@ import {env} from 'cloudflare:workers'
 import {createServer} from 'node:http'
 import {httpServerHandler} from 'cloudflare:node'
 import campaign from '../api/campaign.js'
-import {bindR2,byteRange} from '../r2.js'
+import {bindFreeStorage} from '../free-storage.js'
+import {binaryObject} from '../free-media.js'
 import largeAssets from '../.cloudflare/large-assets.json'
 
-bindR2(env.DATA)
+bindFreeStorage(env.DB,env.MEDIA)
 const server=createServer((req,res)=>{
   // The adapter keeps the original API validation, signed staff sessions and
   // registration handling. Writes fail closed when no durable store is bound.
-  if(!env.DATA){res.writeHead(503);return res.end('Storage not configured')}
+  if(!env.DB||!env.MEDIA){res.writeHead(503);return res.end('Storage not configured')}
   if(process.env.MIGRATION_READ_ONLY==='1'&&req.method==='POST'){
     res.writeHead(503,{'Content-Type':'application/json','Retry-After':'60'})
     return res.end(JSON.stringify({error:'offline'}))
@@ -30,19 +31,13 @@ export default {
       response=await api.fetch(request,bindings,ctx)
     }else if(largeAssets[url.pathname]){
       if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405})
-      const key=largeAssets[url.pathname].key
-      const head=await bindings.DATA?.head(key)
-      if(!head)return new Response('Media not migrated yet',{status:503})
-      let range
-      try{range=byteRange(request.headers.get('Range'),head.size)}
-      catch{return new Response(null,{status:416,headers:{'Content-Range':`bytes */${head.size}`}})}
-      const item=await bindings.DATA.get(key,range?{range}:{})
-      if(!item?.body)return new Response('Not found',{status:404})
-      const h=new Headers({'Accept-Ranges':'bytes','Content-Length':String(range?.length??item.size),'Cache-Control':'public, max-age=3600'})
-      item.writeHttpMetadata(h)
-      h.set('ETag',item.httpEtag)
-      if(range)h.set('Content-Range',`bytes ${range.offset}-${range.offset+range.length-1}/${head.size}`)
-      response=new Response(request.method==='HEAD'?null:item.body,{status:range?206:200,headers:h})
+      let item
+      try{item=await binaryObject(largeAssets[url.pathname].key,request.headers.get('Range'))}
+      catch(e){return new Response(e.message==='range'?'Invalid range':'Media not migrated or still propagating',{status:e.message==='range'?416:503})}
+      const h=new Headers({'Accept-Ranges':'bytes','Content-Length':String(item.length),'Content-Type':item.type,'Cache-Control':'public, max-age=3600'})
+      if(item.partial)h.set('Content-Range',item.partial)
+      if(request.method==='HEAD')await item.body.cancel()
+      response=new Response(request.method==='HEAD'?null:item.body,{status:item.partial?206:200,headers:h})
     }else{
       const spa=['/','/menu','/discover','/register','/connect','/profile','/projects'].includes(url.pathname.replace(/\/$/,'')||'/')||/^\/(projects|view)\/[a-z0-9-]+$/.test(url.pathname)
       if(spa)url.pathname='/index.html'

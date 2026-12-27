@@ -1,4 +1,4 @@
-// Keep files over Workers' 25 MiB limit in private R2, served at the same URL.
+// Keep files over Workers' 25 MiB limit in private Workers KV, served at the same URL.
 import {readdir,mkdir,rm,copyFile,stat,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 const output='dist-cloudflare', manifest={}
@@ -18,4 +18,4 @@ async function copy(dir=''){
 await copy()
 await mkdir('.cloudflare',{recursive:true})
 await writeFile('.cloudflare/large-assets.json',JSON.stringify(manifest,null,2)+'\n')
-console.log('Cloudflare assets prepared;',Object.keys(manifest).length,'large files must be seeded into R2 before cutover.')
+console.log('Cloudflare assets prepared;',Object.keys(manifest).length,'large files must be seeded into Workers KV before cutover.')

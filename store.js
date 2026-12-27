@@ -1,4 +1,4 @@
-import {r2Mode,bucket,getJSON,putJSON,listKeys} from './r2.js'
+import {freeMode,deleteJSON,getJSON,putJSON,listKeys} from './free-storage.js'
 import { mkdir, readFile, writeFile, rename, readdir, unlink } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -9,10 +9,10 @@ const cloud = Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STOR
 const root = process.env.DATA_DIR || '.data'
 const prefix = process.env.VERCEL_ENV === 'preview' ? 'preview/' : 'campaign/'
 const path = key => prefix + key + '.json'
-export const connected = r2Mode || cloud || !process.env.VERCEL
+export const connected = freeMode || cloud || !process.env.VERCEL
 export async function read(key) {
   if (!connected) throw new Error('Storage not connected')
-  if (r2Mode) return (await getJSON(path(key))).data ?? null
+  if (freeMode) return (await getJSON(path(key))).data ?? null
   if (cloud) {
     const item = await get(path(key), {access:'private',useCache:false})
     if (!item) return null
@@ -24,7 +24,7 @@ export async function read(key) {
 }
 export async function save(key, value) {
   if (!connected) throw new Error('Storage not connected')
-  if (r2Mode) return putJSON(path(key),value)
+  if (freeMode) return putJSON(path(key),value)
   const data = JSON.stringify(value)
   if (cloud) return put(path(key), data, {access:'private',contentType:'application/json',allowOverwrite:true,addRandomSuffix:false})
   const target = join(root,path(key))
@@ -34,14 +34,14 @@ export async function save(key, value) {
   await rename(temp,target)
 }
 export async function remove(key) {
-  if(r2Mode)return bucket().delete(path(key))
+  if(freeMode)return deleteJSON(path(key))
   if (cloud) return del(path(key))
   return unlink(join(root,path(key)))
 }
 export async function keys(dir) {
   if (!connected) throw new Error('Storage not connected')
   const start = prefix + dir + '/'
-  if(r2Mode)return (await listKeys(start)).filter(s=>s.endsWith('.json')).map(s=>s.slice(start.length,-5))
+  if(freeMode)return (await listKeys(start)).filter(s=>s.endsWith('.json')).map(s=>s.slice(start.length,-5))
   if (cloud) {
     let cursor
     const names = []
@@ -58,7 +58,7 @@ export async function keys(dir) {
 
 export {cloud,prefix,root}
 export async function loadSettings(){
-  if(r2Mode)return getJSON(path('settings/links'))
+  if(freeMode)return getJSON(path('settings/links'))
   if(cloud){
     const item=await get(path('settings/links'),{access:'private',useCache:false})
     if(!item)return {}
@@ -74,7 +74,7 @@ export function transaction(change){
     const next=await change(data)
     if(!next)return
     if(data)await save('history/'+Date.now()+'-'+randomUUID(),data)
-    if(r2Mode){
+    if(freeMode){
       await putJSON(path('settings/links'),next,etag?{etagMatches:etag}:{etagDoesNotMatch:'*'})
     }else if(cloud){
       try{
@@ -93,7 +93,7 @@ export function transaction(change){
 // Claim or complete a notification against the current version of a saved lead.
 export async function updateLead(id,change){
   const key='leads/'+id
-  if(r2Mode){
+  if(freeMode){
     const {data,etag}=await getJSON(path(key))
     if(!data)return null
     const next=change(data)
