@@ -59,7 +59,7 @@ async function send(row,config){
 
 async function deliver(key,row,config){
   let status='accepted'
-  try{await send(row,config)}catch(error){   status='failed'   console.error('MAIL_FAILED', {     code: String(error?.code || 'UNKNOWN').slice(0,40),     responseCode: Number(error?.responseCode) || 0   }) }
+    try{await send(row,config)}catch(error){status='failed';console.error('MAIL_FAILED',{code:String(error?.code||'UNKNOWN').slice(0,40),responseCode:Number(error?.responseCode)||0});}
   // Never recreate a deleted registration or overwrite a more recent attempt.
   await updateLead(key,current=>current.mail?.started===row.mail.started&&current.mail.status==='sending'?
     {...current,mail:{status,updated:Date.now()}}:null)
