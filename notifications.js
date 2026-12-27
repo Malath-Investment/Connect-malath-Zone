@@ -59,7 +59,7 @@ async function send(row,config){
 
 async function deliver(key,row,config){
   let status='accepted'
-    try{await send(row,config)}catch(error){status='failed';console.error('MAIL_FAILED',{code:String(error?.code||'UNKNOWN').slice(0,40),responseCode:Number(error?.responseCode)||0});}
+    try{await send(row,config)}catch(error){status='failed';console.error('try{await send(row,config)}catch(error){status='failed';console.error('MAIL_FAILED',{code:error?.code,detail:String(error?.message||'').replaceAll(process.env.SMTP_PASS||'\u0000','[hidden]').replaceAll(process.env.SMTP_USER||'\u0000','[hidden]').slice(0,240),responseCode:error?.responseCode});}',{code:String(error?.code||'UNKNOWN').slice(0,40),responseCode:Number(error?.responseCode)||0});}
   // Never recreate a deleted registration or overwrite a more recent attempt.
   await updateLead(key,current=>current.mail?.started===row.mail.started&&current.mail.status==='sending'?
     {...current,mail:{status,updated:Date.now()}}:null)
